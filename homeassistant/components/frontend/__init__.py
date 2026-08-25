@@ -1,5 +1,6 @@
 """Handle the frontend for Home Assistant."""
 
+import base64
 from collections.abc import Callable, Iterator
 from functools import lru_cache, partial
 import logging
@@ -784,6 +785,33 @@ def _async_render_index_cached(template: jinja2.Template, **kwargs: Any) -> str:
     return template.render(**kwargs)
 
 
+def _inline_launch_screen_image(index_html: str, root_path: pathlib.Path) -> str:
+    """Inline the launch screen logo so first paint needs no extra fetch."""
+    src = "/static/images/home-assistant-logo-loading.svg"
+    marker = f'src="{src}"'
+    if marker not in index_html:
+        return index_html
+    try:
+        svg = (root_path / src.removeprefix("/")).read_bytes()
+    except OSError:
+        return index_html
+    data_uri = "data:image/svg+xml;base64," + base64.b64encode(svg).decode()
+    return index_html.replace(marker, f'src="{data_uri}"')
+
+
+def _unanimate_launch_screen_logo(index_html: str) -> str:
+    """Paint the launch screen logo at full opacity on the first frame.
+
+    The entrance animation starts at opacity 0, which delays when the
+    largest contentful paint is recorded and when users first see content.
+    """
+    return index_html.replace(
+        "</head>",
+        "<style>#ha-launch-screen .ha-lockup{animation:none}</style></head>",
+        1,
+    )
+
+
 class IndexView(web_urldispatcher.AbstractResource):
     """Serve the frontend."""
 
@@ -852,10 +880,13 @@ class IndexView(web_urldispatcher.AbstractResource):
     def get_template(self) -> jinja2.Template:
         """Get template."""
         if (tpl := self._template_cache) is None:
-            with (_frontend_root(self.repo_path) / "index.html").open(
-                encoding="utf8"
-            ) as file:
-                tpl = jinja2.Template(file.read())
+            root_path = _frontend_root(self.repo_path)
+            with (root_path / "index.html").open(encoding="utf8") as file:
+                tpl = jinja2.Template(
+                    _unanimate_launch_screen_logo(
+                        _inline_launch_screen_image(file.read(), root_path)
+                    )
+                )
 
             # Cache template if not running from repository
             if self.repo_path is None:
