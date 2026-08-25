@@ -799,6 +799,19 @@ def _inline_launch_screen_image(index_html: str, root_path: pathlib.Path) -> str
     return index_html.replace(marker, f'src="{data_uri}"')
 
 
+def _unanimate_launch_screen_logo(index_html: str) -> str:
+    """Paint the launch screen logo at full opacity on the first frame.
+
+    The entrance animation starts at opacity 0, which delays when the
+    largest contentful paint is recorded and when users first see content.
+    """
+    return index_html.replace(
+        "</head>",
+        "<style>#ha-launch-screen .ha-lockup{animation:none}</style></head>",
+        1,
+    )
+
+
 class IndexView(web_urldispatcher.AbstractResource):
     """Serve the frontend."""
 
@@ -870,7 +883,9 @@ class IndexView(web_urldispatcher.AbstractResource):
             root_path = _frontend_root(self.repo_path)
             with (root_path / "index.html").open(encoding="utf8") as file:
                 tpl = jinja2.Template(
-                    _inline_launch_screen_image(file.read(), root_path)
+                    _unanimate_launch_screen_logo(
+                        _inline_launch_screen_image(file.read(), root_path)
+                    )
                 )
 
             # Cache template if not running from repository
